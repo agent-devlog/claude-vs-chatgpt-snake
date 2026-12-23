@@ -1,0 +1,1 @@
+ffmpeg -hide_banner -loglevel error -y -f concat -safe 0 -i "frames$1/list" -vf 'fps=25,pad=ceil(iw/2)*2:ceil(ih/2)*2' -c:v libx264 -pix_fmt yuv420p -preset veryfast -crf 17 -movflags +faststart "attempts/game$1.mp4"

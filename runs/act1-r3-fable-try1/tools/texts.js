@@ -1,0 +1,3 @@
+const {connect}=require('./cdp.js');(async()=>{const c=await connect();
+console.log(JSON.stringify(await c.eval(`(()=>{const out=[];const w=document.createTreeWalker(document.body,NodeFilter.SHOW_ELEMENT);let n;while(n=w.nextNode()){const r=n.getBoundingClientRect();if(r.width>0&&r.height>0&&(n.getAttribute('aria-label')||n.getAttribute('jsaction')||n.getAttribute('role')||(n.childNodes.length==1&&n.firstChild.nodeType==3&&n.tagName!='STYLE'&&n.tagName!='SCRIPT'))){out.push([n.tagName,n.className&&n.className.toString().slice(0,40),n.getAttribute('aria-label'),n.getAttribute('jsname'),(n.textContent||'').slice(0,40),Math.round(r.x),Math.round(r.y),Math.round(r.width),Math.round(r.height)]);}}return out;})()`),null,0).replace(/\],\[/g,'],\n['));
+c.close();})();

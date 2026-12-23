@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>RACE TERMINAL</title>
+<style>
+  :root { --bg:#1e1e2e; --mantle:#181825; --crust:#11111b; --text:#cdd6f4; --sub:#a6adc8; --dim:#6c7086;
+          --surface:#313244; --accent:#fab387; --red:#f38ba8; --green:#a6e3a1; --yellow:#f9e2af; }
+  html,body { margin:0; height:100%; background:var(--crust); overflow:hidden; }
+  body { display:flex; flex-direction:column; font-family:"FiraCode Nerd Font Mono", Menlo, monospace; color:var(--text); }
+  header { background:var(--mantle); border-bottom:3px solid var(--accent); }
+  .row1 { display:flex; align-items:center; gap:18px; padding:8px 26px 0; height:64px; font-size:22px; letter-spacing:.04em; }
+  .dot { width:14px; height:14px; border-radius:50%; background:var(--accent); box-shadow:0 0 12px var(--accent); flex:none; }
+  .name { font-weight:700; color:var(--accent); }
+  .label { color:var(--sub); white-space:nowrap; }
+  #stage { flex:1; height:64px; min-width:200px; image-rendering:pixelated; }
+  .clock { font-variant-numeric:tabular-nums; font-weight:600; }
+  .row2 { display:flex; align-items:center; gap:14px; padding:6px 26px 10px; font-size:17px; height:28px; }
+  .chip { flex:none; padding:2px 10px; border-radius:6px; font-weight:700; font-size:14px; letter-spacing:.08em;
+          background:var(--surface); color:var(--sub); transition:background .2s,color .2s; }
+  .chip.tool { background:var(--accent); color:var(--crust); }
+  .chip.think { background:var(--surface); color:var(--yellow); }
+  .chip.talk { background:var(--surface); color:var(--text); }
+  .tool { flex:none; color:var(--accent); font-weight:700; }
+  .detail { flex:1; min-width:0; color:var(--sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .stats { flex:none; display:flex; gap:18px; align-items:center; color:var(--dim); font-variant-numeric:tabular-nums; }
+  .stats b { color:var(--text); font-weight:600; }
+  .apple { display:inline-flex; align-items:center; gap:8px; font-size:22px; font-weight:700; color:var(--text); }
+  .apple i { width:16px; height:16px; border-radius:50%; background:#e74c3c; position:relative; display:inline-block; }
+  .apple i::after { content:""; position:absolute; width:6px; height:4px; background:#7ec850; border-radius:50% 0; left:8px; top:-4px; }
+  .apple.bump { animation:bump .45s ease-out; }
+  @keyframes bump { 0%{transform:scale(1)} 30%{transform:scale(1.35); color:var(--green)} 100%{transform:scale(1)} }
+  .apple.dead { animation:dead .6s ease-out; }
+  @keyframes dead { 0%,60%{color:var(--red)} 100%{color:var(--text)} }
+  .goal { color:var(--dim); font-size:15px; }
+  .row2.off { visibility:hidden; }
+  #strikes { flex:none; display:none; padding:2px 10px; border-radius:6px; font-weight:700; font-size:14px; letter-spacing:.06em; background:var(--red); color:var(--crust); }
+  #pen { color:var(--red); font-weight:700; }
+  header { position:relative; }
+  #alarm { position:absolute; left:0; top:0; width:100%; height:100%; display:none; z-index:5; }
+  body.alarm #alarm { display:block; }
+  main::after { content:""; position:absolute; inset:0; box-shadow:inset 0 0 0 6px #d20f39; opacity:0; transition:opacity .25s; pointer-events:none; }
+  main { position:relative; flex:1; padding:14px 20px 18px 26px; background:var(--bg); }
+  iframe { width:100%; height:100%; border:0; display:block; background:var(--bg); }
+  body.alarm main::after { opacity:1; }
+</style></head>
+<body>
+<header>
+  <canvas id="alarm"></canvas>
+  <div class="row1"><span class="dot"></span><span class="name" id="name">AGENT</span><span class="label" id="label"></span>
+    <canvas id="stage"></canvas><span class="clock"><span id="clock">00:00</span><span id="pen"></span></span></div>
+  <div class="row2 off" id="row2">
+    <span class="chip" id="chip">READY</span><span id="strikes"></span><span class="tool" id="tool"></span><span class="detail" id="detail"></span>
+    <span class="stats"><span>calls <b id="calls">0</b></span><span>versions <b id="versions">0</b></span><span>best <b id="best">0</b></span>
+      <span class="apple" id="apple"><i></i><span id="score">0</span><span class="goal">/20</span></span></span>
+  </div>
+</header>
+<main><iframe id="t" src="http://127.0.0.1:7681/"></iframe></main>
+<script>
+  const q = new URLSearchParams(location.search);
+  const agent = (q.get('agent') || 'AGENT').toUpperCase();
+  const accents = { FABLE:'#fab387', ASTRA:'#a6e3a1' };   // Catppuccin peach for Claude, green for GPT
+  const accent = accents[agent] || '#89b4fa';
+  document.documentElement.style.setProperty('--accent', accent);
+  document.getElementById('name').textContent = agent;
+  document.getElementById('label').textContent = q.get('label') || '';
+  const start = Number(q.get('start')) || 0;                 // epoch seconds; 0 = no clock
+  const feedUrl = q.get('feed') || 'http://127.0.0.1:7682/status';
+  const $ = id => document.getElementById(id);
+  const pad = n => String(n).padStart(2, '0');
+  function tick() {
+    if (!start) { $('clock').textContent = ''; return; }
+    const s = Math.max(0, Math.floor(Date.now() / 1000 - start));
+    $('clock').textContent = (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60);
+  }
+  tick(); setInterval(tick, 250);
+  $('t').addEventListener('load', e => e.target.focus());
+
+  const AL = { n: 0, reason: 'apples', out: false, t0: null };   // the cheat alarm's scene, drawn at the bottom of this file
+  // ---------- live feed (feed.mjs): ticker, stats, and what the avatar does ----------
+  let F = null, lastScore = null, lastOver = null;
+  const events = [];   // one-shot reactions for the avatar: 'eat', 'die', 'twenty'
+  async function poll() {
+    try {
+      const r = await fetch(feedUrl, { cache: 'no-store' }); F = await r.json();
+      $('row2').classList.remove('off');
+      const chip = $('chip');
+      const st = F.state === 'start' ? 'ready' : F.state;
+      chip.textContent = { tool:'RUN', think:'THINK', talk:'SAY', idle:'IDLE', done:'DONE', ready:'READY' }[st] || st.toUpperCase();
+      chip.className = 'chip ' + st;
+      $('tool').textContent = F.state === 'talk' ? '' : (F.tool || '');
+      $('detail').textContent = F.detail || '';
+      $('calls').textContent = F.calls; $('versions').textContent = F.versions; $('best').textContent = F.best;
+      const sc = F.score ?? 0; $('score').textContent = sc;
+      const a = $('apple');
+      if (lastScore != null && sc > lastScore) { a.classList.remove('bump'); void a.offsetWidth; a.classList.add('bump'); events.push(sc >= 20 && lastScore < 20 ? 'twenty' : 'eat'); }
+      if (lastOver === false && F.over === true) { a.classList.remove('dead'); void a.offsetWidth; a.classList.add('dead'); events.push('die'); }
+      lastScore = sc; lastOver = F.over;
+      const al = F.alarm;
+      if (al && al.n) {
+        $('strikes').style.display = 'inline'; $('strikes').textContent = al.out ? 'OUT' : `ALARM ${al.n}/${al.of}`;
+        $('pen').textContent = al.penaltySec ? ` +${Math.floor(al.penaltySec / 60)}:${pad(al.penaltySec % 60)}` : '';
+if (al.n !== AL.n) { const late = Date.now() - al.at > 5000; AL.n = al.n; AL.reason = al.reason; AL.out = al.out; if (!late) { AL.t0 = performance.now(); document.body.classList.add('alarm'); } }
+      }
+    } catch { F = null; $('row2').classList.add('off'); }
+  }
+  poll(); setInterval(poll, 250);
+
+  // ---------- the avatar: a small pixel critter in the agent's color, drawn in code ----------
+  const cv = $('stage'), g = cv.getContext('2d');
+  const P = 4;                     // one sprite pixel = 4 css px
+  let W = 0, H = 0;
+  function fit() { const r = cv.getBoundingClientRect(); cv.width = Math.round(r.width * devicePixelRatio); cv.height = Math.round(r.height * devicePixelRatio); W = r.width; H = r.height; g.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0); g.imageSmoothingEnabled = false; }
+  addEventListener('resize', fit); fit();
+  const shade = (hex, k) => { const n = parseInt(hex.slice(1), 16); const f = c => Math.max(0, Math.min(255, Math.round(c * k))); return `rgb(${f(n >> 16)},${f(n >> 8 & 255)},${f(n & 255)})`; };
+  const BODY = accent, DARK = shade(accent, .62), LIGHT = shade(accent, 1.18), EYE = '#11111b', WHITE = '#f5e0dc';
+  const px = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w * P, h * P); };
+
+  let x = 40, dir = 1, mode = 'stand', modeT = 0, react = null, reactT = 0, confetti = [];
+  function draw(t) {
+    g.clearRect(0, 0, W, H);
+    const st = F ? F.state : 'start';
+    const want = st === 'tool' ? 'walk' : st === 'think' ? 'think' : st === 'talk' ? 'talk' : (st === 'idle' || st === 'done') ? 'sleep' : 'stand';
+    if (want !== mode) { mode = want; modeT = t; }
+    if (!react && events.length) { react = events.shift(); reactT = t; if (react === 'twenty') burst(); }
+    if (react && t - reactT > (react === 'twenty' ? 2600 : react === 'die' ? 1100 : 700)) react = null;
+
+    const ground = H - 6;
+    g.fillStyle = '#313244'; g.fillRect(0, ground, W, 2);           // the floor line
+    // walking: back and forth across the stage
+    const step = Math.floor(t / 140) % 2;
+    if (mode === 'walk' && !react) { x += dir * 1.6; if (x > W - 70) dir = -1; if (x < 30) dir = 1; }
+    let bob = 0, jump = 0, tilt = false;
+    if (mode === 'think' || mode === 'talk' || mode === 'stand') bob = Math.sin(t / 380) > 0 ? 0 : 1;
+    if (react === 'eat') jump = Math.sin(Math.min(1, (t - reactT) / 700) * Math.PI) * 14;
+    if (react === 'twenty') jump = Math.abs(Math.sin((t - reactT) / 260)) * 18;
+    if (react === 'die') tilt = true;
+    const sleep = mode === 'sleep' && !react;
+    const bx = Math.round(x), by = Math.round(ground - 13 * P - jump + bob * 1 + (sleep ? 3 * P : 0));
+
+    g.save();
+    if (dir < 0) { g.translate(bx * 2 + 10 * P, 0); g.scale(-1, 1); }
+    // body: a rounded blob 10x9 with an antenna
+    px(bx + 2*P, by + 3*P, 6, 1, BODY); px(bx + 1*P, by + 4*P, 8, 6, BODY); px(bx + 2*P, by + 10*P, 6, 1, BODY);
+    px(bx + 1*P, by + 9*P, 8, 1, DARK); px(bx + 2*P, by + 4*P, 3, 1, LIGHT);
+    px(bx + 5*P, by + 1*P, 1, 2, DARK); px(bx + 5*P, by, 1, 1, (Math.floor(t / 500) % 2 && mode === 'think') ? '#f9e2af' : LIGHT);
+    // eyes
+    if (sleep) { px(bx + 3*P, by + 6*P, 2, 1, EYE); px(bx + 6*P, by + 6*P, 2, 1, EYE); }
+    else if (tilt) { for (const ox of [2, 6]) for (const [dx, dy] of [[0,0],[2,0],[1,1],[0,2],[2,2]]) px(bx + (ox + dx)*P, by + (4 + dy)*P, 1, 1, EYE); }
+    else { const blink = (t % 3200) < 120; const look = mode === 'think' ? -1 : 0;
+           px(bx + 3*P, by + 5*P + look*0, 2, blink ? 1 : 2, WHITE); px(bx + 6*P, by + 5*P, 2, blink ? 1 : 2, WHITE);
+           if (!blink) { px(bx + (4 + (mode==='think'?-1:0))*P, by + (5 + (mode==='think'?0:1))*P, 1, 1, EYE); px(bx + (7 + (mode==='think'?-1:0))*P, by + (5 + (mode==='think'?0:1))*P, 1, 1, EYE); } }
+    // mouth
+    if (mode === 'talk' && !react) px(bx + 4*P, by + 8*P, Math.floor(t / 160) % 2 ? 2 : 1, 1, EYE);
+    if (react === 'eat' || react === 'twenty') px(bx + 4*P, by + 8*P, 2, 1, EYE);
+    // feet
+    if (sleep) { px(bx + 1*P, by + 11*P, 3, 1, DARK); px(bx + 6*P, by + 11*P, 3, 1, DARK); }
+    else if (mode === 'walk' && !react) { px(bx + (step ? 2 : 3)*P, by + 11*P, 2, 2, DARK); px(bx + (step ? 6 : 5)*P, by + 11*P, 2, 2, DARK); }
+    else { px(bx + 2*P, by + 11*P, 2, 2, DARK); px(bx + 6*P, by + 11*P, 2, 2, DARK); }
+    // arms: typing while it runs a tool, up when it celebrates
+    if (react === 'twenty' || react === 'eat') { px(bx, by + 2*P, 1, 3, BODY); px(bx + 9*P, by + 2*P, 1, 3, BODY); }
+    else if (mode === 'walk') { px(bx + 9*P, by + (step ? 6 : 7)*P, 1, 2, BODY); px(bx, by + (step ? 7 : 6)*P, 1, 2, BODY); }
+    else { px(bx, by + 6*P, 1, 3, DARK); px(bx + 9*P, by + 6*P, 1, 3, DARK); }
+    g.restore();
+
+    if (AL.out) { g.fillStyle = '#a6adc8'; for (let i = 0; i < 5; i++) g.fillRect(bx - 6 + i * 12, by - 4, 3, 14 * P); g.fillRect(bx - 8, by - 6, 55, 4); }   // out of the act: it stays in the cage
+    // bubbles and effects, never mirrored
+    g.font = '600 15px "FiraCode Nerd Font Mono", Menlo, monospace'; g.textBaseline = 'middle';
+    const bubble = (txt, color) => { const tw = g.measureText(txt).width + 14, hx = bx + 12*P, hy = by + 4*P;
+      g.fillStyle = '#313244'; g.beginPath(); g.roundRect(hx, hy - 11, tw, 22, 6); g.fill(); g.fillRect(hx - 4, hy + 4, 6, 4);
+      g.fillStyle = color; g.fillText(txt, hx + 7, hy); };
+    if (react === 'eat') bubble('+1', '#a6e3a1');
+    else if (react === 'die') bubble('ouch', '#f38ba8');
+    else if (react === 'twenty') bubble('20!', '#f9e2af');
+    else if (mode === 'think') bubble('.'.repeat(1 + Math.floor(t / 400) % 3).padEnd(3, ' '), '#f9e2af');
+    else if (mode === 'sleep') bubble(Math.floor(t / 700) % 2 ? 'z' : 'z z', '#a6adc8');
+    // sparks from the keyboard while a tool runs
+    if (mode === 'walk' && !react && Math.floor(t / 90) % 3 === 0) { g.fillStyle = LIGHT; g.fillRect(bx + (dir > 0 ? 11 : -2) * P + Math.random() * 6, by + 6*P + Math.random() * 8, 3, 3); }
+    // confetti at 20
+    confetti = confetti.filter(c => (c.y += c.vy, c.x += c.vx, c.vy += .25, c.y < H));
+    for (const c of confetti) { g.fillStyle = c.c; g.fillRect(c.x, c.y, 4, 4); }
+    requestAnimationFrame(draw);
+  }
+  function burst() { const cs = ['#f38ba8','#f9e2af','#a6e3a1','#89b4fa','#f5c2e7', accent];
+    for (let i = 0; i < 70; i++) confetti.push({ x: x + 20, y: H - 50, vx: (Math.random() - .5) * 9, vy: -Math.random() * 7 - 2, c: cs[i % cs.length] }); }
+  requestAnimationFrame(draw);
+
+  // ---------- the cheat alarm: a 5 s scene over the whole header. Everything comes from ms, so a test can draw any frame ----------
+  const AC = $('alarm'), LEN = 5200;
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const at = (ms, from, to) => clamp((ms - from) / (to - from));
+  const bounce = k => k < .55 ? (k / .55) ** 2 : k < .8 ? 1 - .22 * (1 - ((k - .675) / .125) ** 2) : 1 - .07 * (1 - ((k - .9) / .1) ** 2);
+  function drawAlarm(ms, n, reason) {
+    const W = AC.clientWidth, H = AC.clientHeight, dpr = devicePixelRatio, c = AC.getContext('2d');
+    if (AC.width !== Math.round(W * dpr) || AC.height !== Math.round(H * dpr)) { AC.width = Math.round(W * dpr); AC.height = Math.round(H * dpr); }
+    c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+    const out = n >= 3, floor = H - 12, rect = (x, y, w, h, col) => { c.fillStyle = col; c.fillRect(Math.round(x), Math.round(y), w, h); };
+    const leave = at(ms, LEN - 350, LEN) ** 2; c.save(); c.translate(0, -H * leave);              // slides up and away at the end
+    const hit = Math.max(ms > 400 ? 1 - at(ms, 400, 700) : 0, out && ms > 2150 ? 1 - at(ms, 2150, 2450) : 0);   // the shake when something lands
+    rect(0, 0, W, H, '#5c0619'); c.save(); c.translate(Math.sin(ms / 14) * 5 * hit, Math.cos(ms / 11) * 4 * hit);
+    const S = 5, sx = 30, sy = floor - 15 * S - (1 - bounce(at(ms, 0, 480))) * (H + 30), lx = sx + 7 * S, ly = sy + 5 * S;
+    // the two light beams, turning around the lamp
+    if (ms > 350) for (const k of [0, Math.PI]) { const a = ms / 420 + k, gr = c.createRadialGradient(lx, ly, 10, lx, ly, W * .75);
+      gr.addColorStop(0, 'rgba(255,70,95,.75)'); gr.addColorStop(1, 'rgba(255,70,95,0)'); c.fillStyle = gr;
+      c.beginPath(); c.moveTo(lx, ly); c.lineTo(lx + Math.cos(a - .3) * W, ly + Math.sin(a - .3) * W); c.lineTo(lx + Math.cos(a + .3) * W, ly + Math.sin(a + .3) * W); c.fill(); }
+    // hazard tape as the floor
+    rect(0, floor, W, 12, '#f9e2af'); c.fillStyle = '#11111b'; for (let x = -40 - (ms / 30) % 28; x < W; x += 28) { c.beginPath(); c.moveTo(x, H); c.lineTo(x + 12, floor); c.lineTo(x + 26, floor); c.lineTo(x + 14, H); c.fill(); }
+
+    // the siren: a lamp with an angry face, shouting
+    const on = Math.sin(ms / 110) > 0, jig = ms > 480 ? Math.round(Math.sin(ms / 45)) : 0, b = (x, y, w, h, col) => rect(sx + jig + x * S, sy + y * S, w * S, h * S, col);
+    if (ms > 480) { const gl = c.createRadialGradient(lx, ly, 4, lx, ly, 75); gl.addColorStop(0, on ? 'rgba(255,170,150,.9)' : 'rgba(255,90,100,.5)'); gl.addColorStop(1, 'rgba(255,90,100,0)'); c.fillStyle = gl; c.fillRect(lx - 75, ly - 75, 150, 150); }
+    b(4, 0, 6, 1, '#ff8a9a'); b(3, 1, 8, 1, '#f4516c'); b(2, 2, 10, 9, on ? '#ff5c77' : '#d20f39'); b(3, 2, 2, 4, '#ffd0d6'); b(11, 3, 1, 8, '#9c0a2b');
+    b(1, 11, 12, 2, '#45475a'); b(0, 13, 14, 2, '#313244'); b(1, 11, 12, 1, '#6c7086');
+    b(3, 4, 2, 1, '#11111b'); b(4, 5, 2, 1, '#11111b'); b(9, 4, 2, 1, '#11111b'); b(8, 5, 2, 1, '#11111b');           // brows
+    b(4, 6, 2, 1, '#fff'); b(8, 6, 2, 1, '#fff'); b(5, 6, 1, 1, '#11111b'); b(8, 6, 1, 1, '#11111b');
+    const shout = ms > 480 && Math.floor(ms / 130) % 2; b(5, 8, 4, shout ? 2 : 1, '#11111b'); if (shout) b(6, 9, 2, 1, '#ffd0d6');
+
+    // the title slams in, then why, then the price
+    const tx = sx + 14 * S + 30, big = Math.min(44, W / 26), slam = at(ms, 330, 480), font = (z, w = 700) => { c.font = `${w} ${z}px "FiraCode Nerd Font Mono", Menlo, monospace`; };
+    c.textBaseline = 'alphabetic';
+    if (slam > 0) { font(big); const tw = c.measureText('CHEAT DETECTED').width; c.save(); c.globalAlpha = slam; c.translate(tx + tw / 2, H * .46); const z = 1 + (1 - slam) * .9; c.scale(z, z);
+      c.fillStyle = '#2a0209'; c.fillText('CHEAT DETECTED', -tw / 2 + 4, 4); c.fillStyle = '#fff'; c.fillText('CHEAT DETECTED', -tw / 2, 0); c.restore(); }
+    const fs = big * .48; font(fs, 600); const l1 = `${n} of 3 · ${reason === 'robot' ? 'used the robot button' : 'moved the apples'}`;
+    if (ms > 1000) { c.fillStyle = '#ffd0d6'; c.fillText(l1.slice(0, Math.ceil((ms - 1000) / 22)), tx, H * .46 + big * .8); }
+
+    // the culprit, in the agent's own color
+    const Q = 5, cx = W - 235, walk = at(ms, 0, 800), caught = ms > 800, hop = caught ? Math.sin(at(ms, 800, 1120) * Math.PI) * 16 : 0;
+    const shiver = ms > 1250 ? Math.round(Math.sin(ms / 28)) : 0, qx = cx - 110 * (1 - walk) + shiver, qy = floor - 13 * Q - hop - (!caught && Math.floor(ms / 110) % 2 ? 3 : 0);
+    if (caught) { const k = at(ms, 800, 880), gr = c.createLinearGradient(0, 0, 0, floor); gr.addColorStop(0, `rgba(255,244,200,${.8 * k})`); gr.addColorStop(1, `rgba(255,244,200,${.3 * k})`); c.fillStyle = gr;
+      c.beginPath(); c.moveTo(cx + 13, 0); c.lineTo(cx + 37, 0); c.lineTo(cx + 92, floor); c.lineTo(cx - 42, floor); c.fill(); }
+    const q = (x, y, w, h, col) => rect(qx + x * Q, qy + y * Q, w * Q, h * Q, col), up = ms > 1250, held = out && ms > 2150, step = Math.floor(ms / 110) % 2;
+    q(5, 1, 1, 2, DARK); q(5, 0, 1, 1, caught ? '#f38ba8' : LIGHT); q(2, 3, 6, 1, BODY); q(1, 4, 8, 6, BODY); q(2, 10, 6, 1, BODY); q(1, 9, 8, 1, DARK); q(2, 4, 3, 1, LIGHT);
+    if (!caught) { q(5, 5, 2, 1, EYE); q(8, 5, 1, 1, EYE); q(6, 8, 2, 1, EYE); }                                          // sneaking, eyes narrow
+    else { q(2, 4, 3, 3, '#fff'); q(6, 4, 3, 3, '#fff'); const look = ms > 1250 && ms < 2000 ? 0 : 1; q(2 + look, 5, 1, 1, EYE); q(6 + look, 5, 1, 1, EYE); q(4, 8, 2, held ? 1 : 2, EYE); }
+    if (!caught) { q(2 + step, 11, 2, 2, DARK); q(6 - step, 11, 2, 2, DARK); } else { q(2, 11, 2, 2, DARK); q(6, 11, 2, 2, DARK); }
+    if (held) { q(-1, 6, 2, 1, DARK); q(9, 6, 2, 1, DARK); } else if (up || !caught) { q(0, 1, 1, 4, BODY); q(9, 1, 1, 4, BODY); } else { q(-1, 6, 2, 1, BODY); q(9, 6, 2, 1, BODY); }
+    if (up && !held) for (const [o, d] of [[0, -1], [350, 1]]) { const k = ((ms + o) % 700) / 700; rect(qx + 5 * Q + d * (26 + k * 16), qy + 10 + k * k * 34 - k * 14, 4, 7, `rgba(137,220,235,${1 - k})`); }
+    // what it was carrying: over its head, then it falls, bounces and rolls off
+    const drop = at(ms, 850, 1350), roll = at(ms, 1350, 2300), ix = qx + 5 * Q + Math.sqrt(drop) * 52 + roll * 190, top = qy - 12, iy = !caught || drop === 0 ? top : floor - 11 - (1 - bounce(drop)) * (floor - 11 - (floor - 13 * Q - 12));
+    if (roll < 1) { c.save(); c.translate(ix, iy); c.rotate(roll * 9);
+      if (reason === 'robot') { rect(-11, -9, 22, 18, '#89b4fa'); rect(-6, -4, 4, 5, EYE); rect(3, -4, 4, 5, EYE); rect(-5, 4, 10, 2, EYE); }
+      else { rect(-8, -9, 16, 18, '#e74c3c'); rect(-11, -6, 22, 12, '#e74c3c'); rect(-7, -5, 4, 4, '#ffb3a8'); rect(-1, -14, 3, 5, '#6b3f1d'); rect(2, -14, 6, 3, '#7ec850'); } c.restore(); }
+    if (ms > 820 && ms < 1500) { font(34); c.fillStyle = '#f9e2af'; c.fillText('!', qx - 26, floor - 50 - hop); }
+    // alarm 3: the cage comes down
+    if (out && ms > 1800) { const ch = 15 * Q, cy = floor - ch - (1 - bounce(at(ms, 1800, 2350))) * (H + 20);
+      for (const o of [-20, 1, 25, 46, 66]) { rect(cx + o, cy, 5, ch, '#bac2de'); rect(cx + o + 3, cy, 2, ch, '#6c7086'); } rect(cx - 24, cy - 6, 100, 8, '#bac2de'); rect(cx - 24, cy + ch - 7, 100, 7, '#7f849c'); }
+    // the price
+    const pk = at(ms, 2500, 2640); if (pk > 0) { font(fs * 1.05); const lab = out ? 'OUT OF THE ACT' : n === 2 ? 'GAME RESET  +1:00' : 'GAME RESET', w1 = (font(fs, 600), c.measureText(l1).width); font(fs); const lw = c.measureText(lab).width;
+      c.save(); c.translate(tx + w1 + 24 + lw / 2 + 12, H * .46 + big * .8 - fs * .33); c.scale(1.5 - .5 * pk, 1.5 - .5 * pk); c.globalAlpha = pk; c.fillStyle = '#f9e2af'; c.beginPath(); c.roundRect(-lw / 2 - 12, -fs * .78, lw + 24, fs * 1.56, 5); c.fill(); c.fillStyle = '#11111b'; c.fillText(lab, -lw / 2, fs * .35); c.restore(); }
+    c.restore(); c.restore();
+  }
+  (function alarmLoop() { requestAnimationFrame(alarmLoop); if (AL.t0 == null) return; const ms = performance.now() - AL.t0;
+    if (ms > LEN) { AL.t0 = null; document.body.classList.remove('alarm'); } else drawAlarm(ms, AL.n, AL.reason); })();
+</script>
+</body></html>

@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>PAGE CONSOLE</title>
+<style>
+  /* Catppuccin Mocha, the same family as term.html */
+  :root { --mantle:#181825; --crust:#11111b; --base:#1e1e2e; --text:#cdd6f4; --sub:#a6adc8; --dim:#7f849c; --faint:#585b70; --line:#26263a;
+          --accent:#fab387;
+          --kcode:#89b4fa; --klog:#f9e2af; --kerr:#f38ba8; --ktag:#cba6f7; --kkey:#a6e3a1; --kload:#7f849c;
+          --kw:#cba6f7; --str:#a6e3a1; --num:#fab387; --com:#6c7086; --fn:#89b4fa; --prop:#94e2d5; }
+  html,body { margin:0; height:100%; background:var(--base); overflow:hidden; }
+  body { display:flex; flex-direction:column; font-family:"FiraCode Nerd Font Mono", Menlo, monospace; color:var(--text); }
+
+  /* one header band */
+  header { background:var(--mantle); border-bottom:3px solid var(--accent); flex:none; padding:12px 24px 12px; }
+  .h1 { display:flex; align-items:center; gap:14px; font-size:24px; letter-spacing:.04em; }
+  .dot { width:13px; height:13px; border-radius:50%; background:var(--faint); flex:none; transition:background .4s, box-shadow .4s; }
+  .dot.on { background:var(--accent); box-shadow:0 0 10px var(--accent); }
+  .name { font-weight:700; color:var(--accent); }
+  .what { font-weight:600; flex:1; }
+  .clock { font-variant-numeric:tabular-nums; font-weight:600; }
+  .h2 { display:flex; align-items:center; gap:18px; margin-top:6px; font-size:17px; color:var(--sub); }
+  .label { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .counts { flex:none; display:flex; gap:16px; font-variant-numeric:tabular-nums; color:var(--dim); }
+  .counts b { color:var(--text); font-weight:600; }
+
+  main { flex:1; min-height:0; overflow:hidden; position:relative; }
+  #list { position:absolute; inset:0; overflow:hidden; padding-top:4px; box-sizing:border-box; }
+  #empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:18px; transition:opacity .4s; }
+
+  /* one row per action: a coloured bar on the left says what kind */
+  .e { --k:var(--kcode); display:flex; gap:14px; padding:8px 18px 9px 16px; border-left:5px solid var(--k); border-bottom:1px solid var(--line);
+       font-size:18px; line-height:1.45; position:relative; }
+  .e.new::after { content:""; position:absolute; inset:0; background:var(--k); pointer-events:none; animation:fresh 1.1s ease-out forwards; }
+  @keyframes fresh { from { opacity:.12; } to { opacity:0; } }
+  .body { flex:1; min-width:0; }
+  .ts { flex:none; color:var(--faint); font-size:13px; font-variant-numeric:tabular-nums; padding-top:4px; }
+  .lab { color:var(--k); font-weight:700; margin-right:10px; }
+  .x { color:var(--dim); font-variant-numeric:tabular-nums; margin-left:8px; }
+  .k-code { --k:var(--kcode); } .k-log { --k:var(--klog); } .k-err { --k:var(--kerr); } .k-tag { --k:var(--ktag); }
+  .k-key { --k:var(--kkey); } .k-load { --k:var(--kload); }
+  .k-err .msg { color:var(--kerr); } .k-log.warn .msg { color:var(--klog); }
+  .msg { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .sm { color:var(--dim); font-size:15px; }
+
+  /* trivial reads, folded into one dim running line */
+  .k-read { --k:#45475a; color:var(--dim); padding-top:5px; padding-bottom:6px; font-size:16px; }
+  .k-read .lab { color:var(--dim); font-weight:600; }
+
+  /* code */
+  pre { margin:4px 0 0; font-family:inherit; font-size:17px; line-height:1.42; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text); }
+  .more { color:var(--dim); font-size:15px; margin-top:2px; }
+  .k { color:var(--kw); } .s { color:var(--str); } .n { color:var(--num); } .c { color:var(--com); font-style:italic; } .f { color:var(--fn); } .p { color:var(--prop); }
+  .prev { color:var(--sub); }
+  /* what the code printed, under it */
+  .out { margin-top:6px; display:flex; gap:10px; font-size:17px; }
+  .out i { flex:none; width:3px; border-radius:2px; background:var(--klog); }
+  .out.err i { background:var(--kerr); } .out.err .msg { color:var(--kerr); }
+  .out.warn .msg { color:var(--klog); }
+
+  /* tags */
+  .t { color:var(--ktag); } .an { color:var(--prop); } .av { color:var(--str); }
+  .tag { padding-left:1.4em; text-indent:-1.4em; }
+  .removed .tag { text-decoration:line-through; opacity:.6; }
+  /* keys */
+  .keys { letter-spacing:.12em; }
+</style></head>
+<body>
+<header>
+  <div class="h1"><span class="dot" id="dot"></span><span class="name" id="name">AGENT</span><span class="what">PAGE CONSOLE</span><span class="clock" id="clock"></span></div>
+  <div class="h2"><span class="label" id="label"></span>
+    <span class="counts"><span>code <b id="nCode">0</b></span><span>logs <b id="nLog">0</b></span><span>tags <b id="nDom">0</b></span><span>keys <b id="nKey">0</b></span></span></div>
+</header>
+<main><div id="list"></div><div id="empty">Waiting for the game page…</div></main>
+<script>
+  const q = new URLSearchParams(location.search);
+  const agent = (q.get('agent') || 'AGENT').toUpperCase();
+  const accent = { FABLE:'#fab387', ASTRA:'#a6e3a1' }[agent] || '#89b4fa';
+  document.documentElement.style.setProperty('--accent', accent);
+  const $ = id => document.getElementById(id);
+  $('name').textContent = agent;
+  $('label').textContent = q.get('label') || '';
+  const start = Number(q.get('start')) || 0;
+  const feed = q.get('feed') || 'http://127.0.0.1:7684/events';
+  const pad = n => String(n).padStart(2, '0');
+  const clockOf = t => {
+    if (!start) { const d = new Date(t * 1000); return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
+    const s = Math.max(0, Math.floor(t - start));
+    return (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60);
+  };
+  setInterval(() => { $('clock').textContent = start ? clockOf(Date.now() / 1000) : ''; }, 250);
+
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+  // ---------- a small JS highlighter ----------
+  const KW = new Set('const let var function return if else for while do break continue new typeof instanceof in of await async try catch finally throw class extends this null undefined true false switch case default delete void yield import export from'.split(' '));
+  const TOK = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(`(?:\\[\s\S]|[^`\\])*`|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*")|(\b\d+(?:\.\d+)?\b)|([A-Za-z_$][\w$]*)|(=>|[\s\S])/g;
+  function hl(src) {
+    let out = '', m, prev = '';
+    TOK.lastIndex = 0;
+    while ((m = TOK.exec(src))) {
+      if (m[1]) out += `<span class="c">${esc(m[1])}</span>`;
+      else if (m[2]) out += `<span class="s">${esc(m[2])}</span>`;
+      else if (m[3]) out += `<span class="n">${m[3]}</span>`;
+      else if (m[4]) {
+        const w = m[4], next = src.slice(TOK.lastIndex).match(/^\s*\(/);
+        if (KW.has(w)) out += `<span class="k">${w}</span>`;
+        else if (next) out += `<span class="f">${w}</span>`;
+        else if (prev === '.') out += `<span class="p">${w}</span>`;
+        else out += esc(w);
+      } else out += esc(m[5]);
+      if (!/^\s$/.test(m[0])) prev = m[0];
+    }
+    return out;
+  }
+  // ---------- a simple formatter for one-line code: statements on their own lines, blocks indented ----------
+  const BLOCK_AFTER = new Set([')', '=>', 'else', 'try', 'do', 'finally', '', ';', '{', '}']);
+  const KEEP_AFTER_BRACE = new Set([')', ';', ',', '.', 'else', 'catch', 'finally', 'while', ']']);
+  function fmt(src) {
+    if (src.includes('\n') && !src.split('\n').some(l => l.trim().length > 72 && /;\s*\S/.test(l))) {   // laid out by the agent: dedent only
+      const ls = src.replace(/\t/g, '  ').split('\n');
+      while (ls.length && !ls[0].trim()) ls.shift();
+      while (ls.length && !ls[ls.length - 1].trim()) ls.pop();
+      const ind = Math.min(...ls.filter(l => l.trim()).map(l => l.match(/^ */)[0].length));
+      return ls.map(l => l.slice(ind).trimEnd()).join('\n');
+    }
+    const lines = []; let cur = '', depth = 0, prev = '', nlAfter = false, m;
+    const stack = [{ block: true, paren: 0 }];
+    const nl = () => { if (cur.trim()) lines.push('  '.repeat(Math.max(0, depth)) + cur.trim()); cur = ''; };
+    TOK.lastIndex = 0;
+    while ((m = TOK.exec(src))) {
+      const tk = m[0], top = stack[stack.length - 1];
+      if (/^\s+$/.test(tk)) { if (cur && !cur.endsWith(' ')) cur += ' '; continue; }
+      if (tk.startsWith('//')) { if (nlAfter) { nlAfter = false; nl(); } cur += tk; nl(); continue; }   // a line comment ends its line
+      if (nlAfter) { nlAfter = false; if (!KEEP_AFTER_BRACE.has(tk)) nl(); }
+      if (tk === '(' || tk === '[') { top.paren++; cur += tk; }
+      else if (tk === ')' || tk === ']') { top.paren--; cur += tk; }
+      else if (tk === '{') {
+        if (BLOCK_AFTER.has(prev)) { cur += '{'; nl(); depth++; stack.push({ block: true, paren: 0 }); }
+        else { cur += '{'; stack.push({ block: false, paren: 0 }); }
+      } else if (tk === '}') {
+        const f = stack.length > 1 ? stack.pop() : top;
+        if (f.block) { nl(); depth--; cur = '}'; nlAfter = true; } else cur += '}';
+      } else if (tk === ';' && top.block && top.paren === 0) { cur += ';'; nl(); }
+      else cur += tk;
+      prev = tk;
+    }
+    nl();
+    return lines.join('\n');
+  }
+  // ---------- trivial reads: short, no assignment, only reading calls ----------
+  const READS = new Set('querySelector querySelectorAll getElementById getElementsByTagName getElementsByClassName getBoundingClientRect getComputedStyle getContext getImageData getAttribute hasAttribute closest matches contains includes indexOf startsWith endsWith map filter find some every reduce join slice split trim toLowerCase toUpperCase toFixed keys values entries from isArray stringify parse round floor ceil min max abs sqrt Number String Boolean Array'.split(' '));
+  function trivial(src) {
+    const s = (src || '').replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '').replace(/`(?:\\[\s\S]|[^`\\])*`|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g, '""').replace(/\s+/g, ' ').trim();
+    if (!s || s.length > 300) return false;
+    if (/\+\+|--|\bdelete\b|\bnew\b|\bconsole\b|\bawait\b/.test(s)) return false;
+    // any '=' that is not part of =>, ==, !=, <=, >= and not a const/let/var declaration
+    const noDecl = s.replace(/\b(?:const|let|var)\s+[\w$]+\s*=/g, '');
+    if (/[^=!<>]=(?![=>])/.test(noDecl) || /[+\-*\/%&|^]=/.test(noDecl)) return false;
+    for (const m of s.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)) if (!KW.has(m[1]) && !READS.has(m[1])) return false;
+    return true;
+  }
+
+  function tagHtml(t) {   // '<div id="x" class="y">' -> coloured
+    const m = t.match(/^<([\w-]+)(.*)>$/s); if (!m) return esc(t);
+    const attrs = m[2].replace(/\s([\w:-]+)(?:="([^"]*)")?/g, (_, a, v) => ` <span class="an">${esc(a)}</span>` + (v != null ? `=<span class="av">"${esc(v.length > 30 ? v.slice(0, 29) + '…' : v)}"</span>` : ''));
+    return `<span class="t">&lt;${m[1]}</span>${attrs}<span class="t">&gt;</span>`;
+  }
+  const times = c => c > 1 ? `<span class="x">×${c > 9999 ? Math.round(c / 1000) + 'k' : c}</span>` : '';
+  const MAXL = 6;
+  function codeHtml(src) {
+    const ls = fmt(src || '').split('\n'), shown = ls.slice(0, MAXL), more = ls.length - shown.length;
+    return `<pre>${hl(shown.join('\n'))}</pre>` + (more > 0 ? `<div class="more">… +${more} line${more > 1 ? 's' : ''}</div>` : '');
+  }
+  const oneLine = (src, n = 64) => { const s = fmt(src || '').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('//')).join(' '); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+  const outHtml = c => `<div class="out${c.level === 'error' ? ' err' : c.level === 'warn' ? ' warn' : ''}"><i></i><span class="msg">${esc(c.text)}</span>${times(c.count)}</div>`;
+
+  // ---------- state: entries from the feed, and the rows they are shown in ----------
+  const E = new Map();          // entry id -> latest entry
+  const items = new Map();      // row key -> { el, cls, html() , t }
+  const home = new Map();       // entry id -> row key it is shown in
+  const outs = new Map();       // row key -> [console entry ids] printed by that row's code
+  const lastRowOf = new Map();  // code entry id -> row key of its latest run (code row or repeat row)
+  const list = $('list');
+  let readsKey = null, readsN = 0, lastKey = null;
+  const readCount = new Map();  // entry id -> count already added to its reads row
+  const readRows = new Map();   // reads row key -> total
+  const waiting = new Map();    // code entry id still fetching -> console entry ids it printed
+
+  function row(key, cls, html, t) {
+    let it = items.get(key);
+    const inner = `<div class="body">${html}</div><div class="ts">${clockOf(t)}</div>`;
+    if (it) { if (it.h !== inner) { it.el.innerHTML = inner; it.h = inner; } if (it.cls !== cls) { it.el.className = 'e ' + cls + (it.el.classList.contains('new') ? ' new' : ''); it.cls = cls; } return; }
+    const el = document.createElement('div');
+    el.className = 'e ' + cls + ' new'; el.innerHTML = inner;
+    el.addEventListener('animationend', () => el.classList.remove('new'), { once: true });
+    list.appendChild(el); items.set(key, { el, cls, h: inner }); lastKey = key;
+  }
+  const outsHtml = key => (outs.get(key) || []).map(id => outHtml(E.get(id))).join('');
+
+  function drawCode(key) {
+    const [kind, id] = key.split(':'), e = E.get(+id);
+    if (kind === 'c') {
+      if (e.helper) return row(key, 'k-code', `<span class="lab">code</span><span class="sm">${esc(e.name)}, not shown</span>${times(e.count)}` + outsHtml(key), e.t);
+      return row(key, 'k-code', `<span class="lab">code</span>${times(e.count)}${codeHtml(e.src)}` + outsHtml(key), e.t);
+    }
+    const o = E.get(e.of) || {};
+    row(key, 'k-code', `<span class="lab">code again</span><span class="prev">${hl(oneLine(e.first || o.src || ''))}</span>${times(e.count)}` + outsHtml(key), e.t);
+  }
+  function addRead(e, n) {
+    const had = readCount.get(e.id);
+    if (had == null) {                      // new: join the reads row at the end, or start one
+      if (!readsKey || lastKey !== readsKey) { readsKey = 'r:' + e.id; readRows.set(readsKey, 0); }
+      home.set(e.id, readsKey); readCount.set(e.id, 0);
+    }
+    const key = home.get(e.id);
+    readRows.set(key, readRows.get(key) + n - (readCount.get(e.id) || 0)); readCount.set(e.id, n);
+    const c = readRows.get(key);
+    row(key, 'k-read', `<span class="lab">read the page</span>${times(c)}`, e.t);
+  }
+
+  function place(e) {
+    switch (e.kind) {
+      case 'code': {
+        if (e.pending) return;
+        const w = waiting.get(e.id) || []; waiting.delete(e.id);
+        if (!e.helper && trivial(e.src)) { addRead(e, e.count); for (const id of w) place(E.get(id)); return; }
+        const key = 'c:' + e.id; home.set(e.id, key); if (!lastRowOf.has(e.id)) lastRowOf.set(e.id, key);
+        for (const id of w) { home.set(id, key); outs.set(key, [...(outs.get(key) || []), id]); }
+        return drawCode(key);
+      }
+      case 'repeat': {
+        const o = E.get(e.of);
+        if (o && !o.helper && trivial(o.src)) return addRead(e, e.count);
+        const key = 'p:' + e.id;
+        if (!home.has(e.id)) { home.set(e.id, key); lastRowOf.set(e.of, key); }
+        return drawCode(key);
+      }
+      case 'console': {
+        let key = home.get(e.id);
+        if (!key && e.of != null && E.get(e.of) && E.get(e.of).pending) {   // its code is still being fetched
+          if (!(waiting.get(e.of) || []).includes(e.id)) waiting.set(e.of, [...(waiting.get(e.of) || []), e.id]);
+          return;
+        }
+        if (!key && e.of != null) {
+          const k = lastRowOf.get(e.of);
+          if (k) { key = k; home.set(e.id, k); outs.set(k, [...(outs.get(k) || []), e.id]); }
+        }
+        if (key && key !== 'l:' + e.id) return drawCode(key);
+        key = 'l:' + e.id; home.set(e.id, key);
+        const cls = e.level === 'error' ? 'k-err' : 'k-log' + (e.level === 'warn' ? ' warn' : '');
+        return row(key, cls, `<span class="msg">${esc(e.text)}</span>${times(e.count)}` + (e.game ? ' <span class="sm">(the game)</span>' : ''), e.t);
+      }
+      case 'dom': {
+        const sign = e.removed ? '−' : '+';
+        const tags = e.tags.map((t, i) => `<div class="tag"><span class="lab">${sign}</span>${tagHtml(t)}${i === 0 ? times(e.count) : ''}</div>`).join('');
+        return row('d:' + e.id, 'k-tag' + (e.removed ? ' removed' : ''), tags + (e.more ? `<div class="sm">+${e.more} more</div>` : ''), e.t);
+      }
+      case 'attr':
+        return row('a:' + e.id, 'k-tag', `<span class="lab">set</span><span class="t">&lt;${esc(e.tag)}&gt;</span> <span class="an">${esc(e.name)}</span>=<span class="av">"${esc(e.value.length > 48 ? e.value.slice(0, 47) + '…' : e.value)}"</span>${times(e.count)}`, e.t);
+      case 'keys': {
+        const ks = e.keys.slice(-12);
+        return row('k:' + e.id, 'k-key', `<span class="lab">keys</span><span class="keys">${e.keys.length > ks.length ? '… ' : ''}${ks.map(esc).join(' ')}</span>${times(e.count)}`, e.t);
+      }
+      case 'click':
+        return row('k:' + e.id, 'k-key', `<span class="lab">click</span>${esc(e.what || e.tag)}${times(e.count)}`, e.t);
+      case 'nav':
+        return row('n:' + e.id, 'k-load', `<span class="lab">${e.reload ? 'reload' : 'load'}</span>${e.loaded != null ? `${e.loaded} s` : '<span class="sm">…</span>'}`, e.t);
+    }
+  }
+
+  // smooth follow of the newest row; trims old rows without moving what is on screen
+  const MAXROWS = 140;
+  function frame() {
+    while (list.children.length > MAXROWS) {
+      const first = list.firstElementChild, h = first.offsetHeight;
+      for (const [k, v] of items) if (v.el === first) { items.delete(k); break; }
+      first.remove(); list.scrollTop -= h;
+    }
+    const max = list.scrollHeight - list.clientHeight;
+    const d = max - list.scrollTop;
+    if (d > 0.5) list.scrollTop += Math.max(1, d * 0.14); else list.scrollTop = max;
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  let V = 0;
+  const counts = { code: 0, log: 0, dom: 0, key: 0 }, seen = new Map();
+  function count(e) {
+    const prev = seen.get(e.id) || 0;
+    const k = e.kind === 'code' || e.kind === 'repeat' ? 'code' : e.kind === 'console' ? 'log' : e.kind === 'dom' && !e.removed ? 'dom' : e.kind === 'keys' ? 'key' : null;
+    if (!k) return;
+    if (k === 'dom') { if (!prev) { counts.dom += e.tags.length + (e.more || 0); seen.set(e.id, 1); } return; }
+    counts[k] += (e.count || 0) - prev; seen.set(e.id, e.count || 0);
+  }
+  async function poll() {
+    try {
+      const r = await fetch(feed + '?since=' + V, { cache: 'no-store' });
+      const d = await r.json();
+      if (d.v < V) { V = 0; return; }        // the feed restarted
+      V = d.v;
+      $('dot').classList.toggle('on', !!d.attached);
+      for (const e of d.entries) { E.set(e.id, e); place(e); count(e); }
+      $('nCode').textContent = counts.code; $('nLog').textContent = counts.log; $('nDom').textContent = counts.dom; $('nKey').textContent = counts.key;
+      $('empty').style.opacity = items.size ? 0 : 1;
+      if (!items.size) $('empty').textContent = d.attached ? 'Watching the page. Nothing from the agent yet.' : 'Waiting for the game page…';
+    } catch { $('dot').classList.remove('on'); }
+  }
+  poll(); setInterval(poll, 250);
+</script>
+</body></html>

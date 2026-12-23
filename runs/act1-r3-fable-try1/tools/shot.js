@@ -1,0 +1,3 @@
+const {connect}=require('./cdp.js');(async()=>{const c=await connect();const r=await c.send('Page.captureScreenshot',{format:'png'});require('fs').writeFileSync(process.argv[2],Buffer.from(r.data,'base64'));
+console.log(JSON.stringify(await c.eval(`({w:innerWidth,h:innerHeight,dpr:devicePixelRatio,canv:[...document.querySelectorAll('canvas')].map(x=>{const r=x.getBoundingClientRect();return [x.width,x.height,r.x,r.y,r.width,r.height,x.className]}),iframes:[...document.querySelectorAll('iframe')].map(x=>x.src),scripts:[...document.scripts].map(s=>[s.src.slice(0,200),s.textContent.length]),vis:document.visibilityState,focus:document.hasFocus()})`),null,0));
+c.close();})();
